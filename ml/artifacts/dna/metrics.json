@@ -1,0 +1,41 @@
+{
+  "task": "dna_sequence_kmer_classification",
+  "dataset_size": 1600,
+  "train_size": 1248,
+  "test_size": 352,
+  "vocab_size": 320,
+  "kmer_sizes": [
+    3,
+    4
+  ],
+  "classes": [
+    "at_rich_intergenic",
+    "balanced_coding",
+    "gc_rich_regulatory",
+    "repeat_low_complexity"
+  ],
+  "best_model": "Logistic Regression",
+  "models": {
+    "Naive Bayes": {
+      "accuracy": 0.8438,
+      "precision_macro": 0.8585,
+      "recall_macro": 0.8438,
+      "f1_macro": 0.8425,
+      "train_time_s": 0.058
+    },
+    "Logistic Regression": {
+      "accuracy": 0.9176,
+      "precision_macro": 0.9181,
+      "recall_macro": 0.9176,
+      "f1_macro": 0.9178,
+      "train_time_s": 0.096
+    },
+    "Random Forest": {
+      "accuracy": 0.8892,
+      "precision_macro": 0.8937,
+      "recall_macro": 0.8892,
+      "f1_macro": 0.8907,
+      "train_time_s": 1.855
+    }
+  }
+}

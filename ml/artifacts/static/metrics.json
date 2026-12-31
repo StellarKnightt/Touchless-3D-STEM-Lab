@@ -1,0 +1,93 @@
+{
+  "task": "static_gesture_classification",
+  "dataset_size": 3540,
+  "train_size": 2761,
+  "test_size": 779,
+  "num_features": 83,
+  "classes": [
+    "fist",
+    "open_hand",
+    "peace",
+    "pinch",
+    "point",
+    "thumbs_up"
+  ],
+  "best_model": "Random Forest",
+  "best_model_type": "sklearn",
+  "models": {
+    "Random Forest": {
+      "accuracy": 1.0,
+      "precision_macro": 1.0,
+      "recall_macro": 1.0,
+      "f1_macro": 1.0,
+      "train_time_s": 3.021,
+      "inference_ms": 0.0385
+    },
+    "SVM (RBF)": {
+      "accuracy": 1.0,
+      "precision_macro": 1.0,
+      "recall_macro": 1.0,
+      "f1_macro": 1.0,
+      "train_time_s": 0.48,
+      "inference_ms": 0.07
+    },
+    "XGBoost": {
+      "accuracy": 0.9961,
+      "precision_macro": 0.997,
+      "recall_macro": 0.9959,
+      "f1_macro": 0.9964,
+      "train_time_s": 4.063,
+      "inference_ms": 0.0074
+    },
+    "PyTorch MLP": {
+      "accuracy": 1.0,
+      "precision_macro": 1.0,
+      "recall_macro": 1.0,
+      "f1_macro": 1.0,
+      "train_time_s": 6.945,
+      "inference_ms": 0.001
+    }
+  },
+  "per_class_report": {
+    "fist": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 163
+    },
+    "open_hand": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 117
+    },
+    "peace": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 136
+    },
+    "pinch": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 123
+    },
+    "point": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 110
+    },
+    "thumbs_up": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "support": 130
+    }
+  },
+  "source_breakdown": {
+    "baseline": 2100,
+    "webcam_user": 1440
+  }
+}

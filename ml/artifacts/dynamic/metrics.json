@@ -1,0 +1,38 @@
+{
+  "task": "dynamic_gesture_sequence_dl",
+  "dataset_size": 1120,
+  "train_size": 873,
+  "test_size": 247,
+  "sequence_shape": [
+    30,
+    66
+  ],
+  "classes": [
+    "idle",
+    "swipe_left",
+    "swipe_right",
+    "rotate_cw",
+    "rotate_ccw",
+    "zoom_in",
+    "zoom_out"
+  ],
+  "best_model": "BiGRU",
+  "models": {
+    "BiGRU": {
+      "accuracy": 1.0,
+      "precision_macro": 1.0,
+      "recall_macro": 1.0,
+      "f1_macro": 1.0,
+      "train_time_s": 35.875,
+      "inference_ms": 0.1516
+    },
+    "1D-CNN": {
+      "accuracy": 0.996,
+      "precision_macro": 0.996,
+      "recall_macro": 0.9959,
+      "f1_macro": 0.9959,
+      "train_time_s": 3.979,
+      "inference_ms": 0.0192
+    }
+  }
+}

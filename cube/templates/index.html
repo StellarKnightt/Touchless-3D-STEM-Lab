@@ -1,0 +1,1388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gesture-Controlled 3D Model Explorer</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        // Define global OpenCV ready hook before loading opencv.js
+        window.opencvReady = false;
+        window.onOpenCvReady = function() {
+            window.opencvReady = true;
+            console.log('OpenCV.js loaded');
+        };
+    </script>
+    <script async src="https://docs.opencv.org/4.8.0/opencv.js" onload="onOpenCvReady();" type="text/javascript"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            overflow: hidden;
+            color: white;
+        }
+
+        .container {
+            display: flex;
+            height: 100vh;
+        }
+
+        .sidebar {
+            width: 350px;
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(10px);
+            padding: 20px;
+            overflow-y: auto;
+            border-right: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .main-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .header {
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px 30px;
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .header h1 {
+            font-size: 24px;
+            background: linear-gradient(45deg, #00f5ff, #ff00ff);
+            background-clip: text;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 5px;
+        }
+
+        .header p {
+            font-size: 14px;
+            opacity: 0.8;
+        }
+
+        .viewer-container {
+            flex: 1;
+            position: relative;
+        }
+
+        #three-canvas {
+            width: 100%;
+            height: 100%;
+            cursor: grab;
+        }
+
+        .shape-selector {
+            margin-bottom: 25px;
+        }
+
+        .shape-selector h3 {
+            color: #00f5ff;
+            margin-bottom: 15px;
+            font-size: 18px;
+        }
+
+        .shape-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+        }
+
+        .shape-btn {
+            background: rgba(255, 255, 255, 0.1);
+            border: 2px solid transparent;
+            border-radius: 8px;
+            padding: 12px;
+            color: white;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-align: center;
+            font-size: 14px;
+        }
+
+        .shape-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+            border-color: #00f5ff;
+            transform: translateY(-2px);
+        }
+
+        .shape-btn.active {
+            background: rgba(0, 245, 255, 0.2);
+            border-color: #00f5ff;
+            box-shadow: 0 0 20px rgba(0, 245, 255, 0.3);
+        }
+
+        .controls-section {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+
+        .controls-section h3 {
+            color: #ff00ff;
+            margin-bottom: 15px;
+            font-size: 16px;
+        }
+
+        .gesture-status {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 15px;
+        }
+
+        .gesture-status h4 {
+            color: #00f5ff;
+            margin-bottom: 10px;
+            font-size: 14px;
+        }
+
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 8px;
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #666;
+        }
+
+        .status-dot.active {
+            background: #00ff00;
+            box-shadow: 0 0 10px #00ff00;
+        }
+
+        .measurements {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+
+        .measurements h3 {
+            color: #ffff00;
+            margin-bottom: 15px;
+            font-size: 16px;
+        }
+
+        .measurement-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .measurement-item:last-child {
+            border-bottom: none;
+        }
+
+        .parameter-controls {
+            margin-top: 15px;
+        }
+
+        .parameter-item {
+            margin-bottom: 15px;
+        }
+
+        .parameter-item label {
+            display: block;
+            margin-bottom: 5px;
+            font-size: 12px;
+            color: #ccc;
+        }
+
+        .parameter-item input {
+            width: 100%;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 4px;
+            padding: 8px;
+            color: white;
+            font-size: 14px;
+        }
+
+        .video-container {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 240px;
+            height: 180px;
+            border-radius: 10px;
+            overflow: hidden;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            z-index: 100;
+            background: rgba(0, 0, 0, 0.5);
+        }
+
+        #webcam {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+
+        #opencv-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+
+        .gesture-guide {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 8px;
+            padding: 15px;
+            margin-top: 20px;
+        }
+
+        .gesture-guide h4 {
+            color: #ff00ff;
+            margin-bottom: 10px;
+            font-size: 14px;
+        }
+
+        .gesture-item {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 8px;
+            font-size: 12px;
+        }
+
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            z-index: 1000;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 4px solid rgba(255, 255, 255, 0.3);
+            border-top: 4px solid #00f5ff;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 20px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .rotation-controls {
+            margin-top: 20px;
+            padding-top: 15px;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .rotation-slider {
+            margin-bottom: 15px;
+        }
+
+        .rotation-slider label {
+            display: block;
+            margin-bottom: 5px;
+            font-size: 12px;
+            color: #ccc;
+        }
+
+        .rotation-slider input[type="range"] {
+            width: 100%;
+            height: 8px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 4px;
+            outline: none;
+        }
+
+        .reset-btn {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 8px;
+            padding: 10px 20px;
+            color: white;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: 14px;
+            width: 100%;
+        }
+
+        .reset-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+            border-color: #ff00ff;
+        }
+
+        .test-btn {
+            margin-top: 15px;
+            width: 100%;
+            padding: 8px;
+            background: rgba(255, 255, 0, 0.2);
+            border: 1px solid rgba(255, 255, 0, 0.4);
+            color: #ffff00;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        .test-btn:hover {
+            background: rgba(255, 255, 0, 0.3);
+        }
+    </style>
+</head>
+<body>
+    <div id="loading" class="loading">
+        <div class="spinner"></div>
+        <p>Loading 3D Model Explorer...</p>
+    </div>
+
+    <div class="container" style="display: none;" id="main-container">
+        <div class="sidebar">
+            <div class="shape-selector">
+                <h3>🔷 Select Shape</h3>
+                <div class="shape-grid" id="shape-grid"></div>
+            </div>
+
+            <div class="controls-section">
+                <h3>🎮 Gesture Controls</h3>
+                <div class="gesture-status">
+                    <h4>Hand Tracking Status</h4>
+                    <div class="status-indicator">
+                        <div class="status-dot" id="camera-status"></div>
+                        <span>Camera</span>
+                    </div>
+                    <div class="status-indicator">
+                        <div class="status-dot" id="hands-status"></div>
+                        <span>Hands Detected</span>
+                    </div>
+                    <div class="status-indicator">
+                        <div class="status-dot" id="gesture-status"></div>
+                        <span id="current-gesture">No Gesture</span>
+                    </div>
+                </div>
+
+                <div class="rotation-controls">
+                    <h4>🔄 Manual Rotation</h4>
+                    <div class="rotation-slider">
+                        <label>X-Axis: <span id="rot-x-value">0°</span></label>
+                        <input type="range" id="rot-x-slider" min="-180" max="180" value="0">
+                    </div>
+                    <div class="rotation-slider">
+                        <label>Y-Axis: <span id="rot-y-value">0°</span></label>
+                        <input type="range" id="rot-y-slider" min="-180" max="180" value="0">
+                    </div>
+                    <div class="rotation-slider">
+                        <label>Z-Axis: <span id="rot-z-value">0°</span></label>
+                        <input type="range" id="rot-z-slider" min="-180" max="180" value="0">
+                    </div>
+                    <button id="reset-rotation" class="reset-btn">Reset Rotation</button>
+                </div>
+
+                <div class="gesture-guide">
+                    <h4>Gesture Commands</h4>
+                    <div class="gesture-item"><span>👆 Point</span><span>Rotate</span></div>
+                    <div class="gesture-item"><span>👌 Pinch</span><span>Zoom / Scale</span></div>
+                    <div class="gesture-item"><span>✋ Open Hand</span><span>Pan / Move</span></div>
+                    <div class="gesture-item"><span>✌️ Peace</span><span>Reset View</span></div>
+                    <div class="gesture-item"><span>✊ Fist</span><span>Pause / Lock</span></div>
+                    <div class="gesture-item"><span>👍 Thumbs Up</span><span>Next Shape</span></div>
+                    
+                    <div style="margin-top: 15px; padding: 10px; background: rgba(0, 255, 0, 0.1); border-radius: 5px;">
+                        <h5 style="color: #00ff00; margin-bottom: 8px; font-size: 12px;">💡 Tips:</h5>
+                        <ul style="font-size: 11px; color: #ccc; margin-left: 15px;">
+                            <li>Ensure good lighting</li>
+                            <li>Keep hand visible in camera</li>
+                            <li>Use clear gestures</li>
+                            <li>Hold gestures for 1 second</li>
+                        </ul>
+                    </div>
+                    
+                    <button id="test-gestures" class="test-btn">🧪 Test Gestures</button>
+                </div>
+            </div>
+
+            <div class="measurements" id="measurements-panel">
+                <h3>📐 Shape Measurements</h3>
+                <div id="measurements-content">Select a shape to view measurements</div>
+            </div>
+        </div>
+
+        <div class="main-content">
+            <div class="header">
+                <h1>Gesture-Controlled 3D Model Explorer</h1>
+                <p>Use hand gestures to control 3D shapes • Educational Geometry Tool</p>
+            </div>
+            <div class="viewer-container">
+                <canvas id="three-canvas"></canvas>
+                <div class="video-container">
+                    <video id="webcam" autoplay playsinline muted></video>
+                    <canvas id="opencv-canvas"></canvas>
+                    <button id="enable-camera" style="position:absolute;bottom:8px;left:8px;background:rgba(0,0,0,0.6);color:#fff;border:1px solid rgba(255,255,255,0.3);border-radius:6px;padding:6px 10px;cursor:pointer;z-index:102;display:none;">Enable Camera</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let opencvReady = false;
+        
+        function onOpenCvReady() {
+            opencvReady = true;
+            console.log('OpenCV.js loaded successfully');
+        }
+
+        // Mock shape data for standalone demo
+        const SHAPES_DATA = {
+            "cube": {
+                "name": "Cube",
+                "description": "A three-dimensional solid object with 6 square faces",
+                "formulas": { "volume": "V = a³", "surface_area": "SA = 6a²", "diagonal": "d = a√3" },
+                "parameters": {"side_length": 2},
+                "educational_info": { "vertices": 8, "edges": 12, "faces": 6, 
+                    "properties": ["All faces are squares", "All edges equal", "All angles 90°"] }
+            },
+            "sphere": {
+                "name": "Sphere",
+                "description": "A perfectly round three-dimensional object",
+                "formulas": { "volume": "V = (4/3)πr³", "surface_area": "SA = 4πr²", "diameter": "d = 2r" },
+                "parameters": {"radius": 1.5},
+                "educational_info": { "vertices": 0, "edges": 0, "faces": 1,
+                    "properties": ["All points equidistant from center", "No edges or vertices"] }
+            },
+            "cylinder": {
+                "name": "Cylinder",
+                "description": "A solid with two parallel circular bases",
+                "formulas": { "volume": "V = πr²h", "surface_area": "SA = 2πr² + 2πrh" },
+                "parameters": {"radius": 1, "height": 3},
+                "educational_info": { "vertices": 0, "edges": 2, "faces": 3,
+                    "properties": ["Two circular bases", "Curved lateral surface"] }
+            },
+            "cone": {
+                "name": "Cone",
+                "description": "A solid with a circular base and apex",
+                "formulas": { "volume": "V = (1/3)πr²h", "surface_area": "SA = πr² + πrl" },
+                "parameters": {"radius": 1.5, "height": 2.5},
+                "educational_info": { "vertices": 1, "edges": 1, "faces": 2,
+                    "properties": ["One circular base", "One apex point"] }
+            },
+            "pyramid": {
+                "name": "Pyramid",
+                "description": "A polyhedron with a square base and triangular faces",
+                "formulas": { "volume": "V = (1/3)a²h", "surface_area": "SA = a² + 2a√((a/2)² + h²)" },
+                "parameters": {"base_side": 2, "height": 3},
+                "educational_info": { "vertices": 5, "edges": 8, "faces": 5,
+                    "properties": ["Square base", "4 triangular faces"] }
+            },
+            "torus": {
+                "name": "Torus",
+                "description": "A doughnut-shaped object",
+                "formulas": { "volume": "V = 2π²Rr²", "surface_area": "SA = 4π²Rr" },
+                "parameters": {"major_radius": 2, "minor_radius": 0.8},
+                "educational_info": { "vertices": 0, "edges": 0, "faces": 1,
+                    "properties": ["Doughnut shape", "Two radii: major and minor"] }
+            }
+        };
+
+        class GestureControlled3DExplorer {
+            constructor() {
+                this.scene = null;
+                this.camera = null;
+                this.renderer = null;
+                this.currentShape = null;
+                this.currentShapeType = 'cube';
+                this.shapes = SHAPES_DATA;
+                
+                this.manualRotation = { x: 0, y: 0, z: 0 };
+                this.autoRotation = { x: 0, y: 0, z: 0 };
+                this.gestureState = {
+                    rotation: { x: 0, y: 0, z: 0 },
+                    position: { x: 0, y: 0, z: 0 },
+                    scale: 1,
+                    lastGesture: 'none'
+                };
+                
+                this.videoElement = null;
+                this.canvasElement = null;
+                this.ctx = null;
+                this.isTracking = false;
+                this.mphands = null;
+                this.mpCamera = null;
+                this.debugDraw = false;
+                this.prevIndex = null;
+                
+                this.init();
+            }
+
+            async init() {
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('main-container').style.display = 'flex';
+
+                this.initThreeJS();
+                this.populateShapeSelector();
+                this.selectShape('cube');
+                this.bindEvents();
+                
+                await this.initHandTracking();
+                this.animate();
+            }
+
+            initThreeJS() {
+                const canvas = document.getElementById('three-canvas');
+                const container = canvas.parentElement;
+                
+                this.scene = new THREE.Scene();
+                this.scene.background = new THREE.Color(0x0a0a0a);
+                
+                this.camera = new THREE.PerspectiveCamera(75, container.clientWidth / container.clientHeight, 0.1, 1000);
+                this.camera.position.set(0, 0, 5);
+                
+                this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+                this.renderer.setSize(container.clientWidth, container.clientHeight);
+                this.renderer.shadowMap.enabled = true;
+                
+                const ambientLight = new THREE.AmbientLight(0x404040, 0.6);
+                this.scene.add(ambientLight);
+                
+                const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
+                directionalLight.position.set(5, 5, 5);
+                this.scene.add(directionalLight);
+                
+                const pointLight1 = new THREE.PointLight(0x00f5ff, 0.8, 100);
+                pointLight1.position.set(10, 10, 10);
+                this.scene.add(pointLight1);
+                
+                const pointLight2 = new THREE.PointLight(0xff00ff, 0.8, 100);
+                pointLight2.position.set(-10, -10, 10);
+                this.scene.add(pointLight2);
+                
+                window.addEventListener('resize', () => {
+                    this.camera.aspect = container.clientWidth / container.clientHeight;
+                    this.camera.updateProjectionMatrix();
+                    this.renderer.setSize(container.clientWidth, container.clientHeight);
+                });
+            }
+
+            populateShapeSelector() {
+                const grid = document.getElementById('shape-grid');
+                const emojis = { cube: '🔲', sphere: '🔵', cylinder: '🥫', cone: '🔺', pyramid: '🔶', torus: '🍩' };
+                
+                Object.keys(this.shapes).forEach(key => {
+                    const btn = document.createElement('div');
+                    btn.className = 'shape-btn';
+                    btn.dataset.shape = key;
+                    btn.innerHTML = `<div style="font-size: 20px; margin-bottom: 5px;">${emojis[key]}</div><div>${this.shapes[key].name}</div>`;
+                    btn.onclick = () => this.selectShape(key);
+                    grid.appendChild(btn);
+                });
+            }
+
+            selectShape(shapeType) {
+                document.querySelectorAll('.shape-btn').forEach(b => b.classList.remove('active'));
+                document.querySelector(`[data-shape="${shapeType}"]`).classList.add('active');
+                
+                if (this.currentShape) this.scene.remove(this.currentShape);
+                this.currentShapeType = shapeType;
+                this.createShape(shapeType);
+                this.displayMeasurements();
+                
+                this.gestureState = { rotation: {x:0,y:0,z:0}, position: {x:0,y:0,z:0}, scale: 1, lastGesture: 'none' };
+            }
+
+            createShape(type) {
+                let geometry;
+                const params = this.shapes[type].parameters;
+                const material = new THREE.MeshPhongMaterial({
+                    color: 0x00f5ff, transparent: true, opacity: 0.8, shininess: 100, emissive: 0x001a33
+                });
+                
+                switch(type) {
+                    case 'cube': geometry = new THREE.BoxGeometry(params.side_length, params.side_length, params.side_length); break;
+                    case 'sphere': geometry = new THREE.SphereGeometry(params.radius, 32, 32); break;
+                    case 'cylinder': geometry = new THREE.CylinderGeometry(params.radius, params.radius, params.height, 32); break;
+                    case 'cone': geometry = new THREE.ConeGeometry(params.radius, params.height, 32); break;
+                    case 'pyramid': geometry = new THREE.ConeGeometry(params.base_side/Math.sqrt(2), params.height, 4); break;
+                    case 'torus': geometry = new THREE.TorusGeometry(params.major_radius, params.minor_radius, 16, 100); break;
+                }
+                
+                this.currentShape = new THREE.Mesh(geometry, material);
+                const wireframe = new THREE.WireframeGeometry(geometry);
+                const wire = new THREE.LineSegments(wireframe, new THREE.LineBasicMaterial({color: 0xffffff, transparent: true, opacity: 0.3}));
+                this.currentShape.add(wire);
+                this.scene.add(this.currentShape);
+            }
+
+            displayMeasurements() {
+                const shape = this.shapes[this.currentShapeType];
+                const params = shape.parameters;
+                let calcs = {};
+                
+                if (this.currentShapeType === 'cube') {
+                    const a = params.side_length;
+                    calcs = { volume: (a**3).toFixed(2), surface_area: (6*a**2).toFixed(2), diagonal: (a*Math.sqrt(3)).toFixed(2) };
+                } else if (this.currentShapeType === 'sphere') {
+                    const r = params.radius;
+                    calcs = { volume: ((4/3)*Math.PI*r**3).toFixed(2), surface_area: (4*Math.PI*r**2).toFixed(2), diameter: (2*r).toFixed(2) };
+                } else if (this.currentShapeType === 'cylinder') {
+                    const r = params.radius, h = params.height;
+                    calcs = { volume: (Math.PI*r**2*h).toFixed(2), surface_area: (2*Math.PI*r**2 + 2*Math.PI*r*h).toFixed(2) };
+                } else if (this.currentShapeType === 'cone') {
+                    const r = params.radius, h = params.height, l = Math.sqrt(r**2+h**2);
+                    calcs = { volume: ((1/3)*Math.PI*r**2*h).toFixed(2), surface_area: (Math.PI*r**2 + Math.PI*r*l).toFixed(2), slant_height: l.toFixed(2) };
+                } else if (this.currentShapeType === 'pyramid') {
+                    const a = params.base_side, h = params.height, s = Math.sqrt((a/2)**2+h**2);
+                    calcs = { volume: ((1/3)*a**2*h).toFixed(2), surface_area: (a**2 + 2*a*s).toFixed(2), slant_height: s.toFixed(2) };
+                } else if (this.currentShapeType === 'torus') {
+                    const R = params.major_radius, r = params.minor_radius;
+                    calcs = { volume: (2*Math.PI**2*R*r**2).toFixed(2), surface_area: (4*Math.PI**2*R*r).toFixed(2) };
+                }
+                
+                let html = `<h4 style="color: #00f5ff; margin-bottom: 10px;">${shape.name}</h4>
+                    <p style="font-size: 12px; color: #ccc; margin-bottom: 15px;">${shape.description}</p>
+                    <h4 style="color: #ffff00; margin-bottom: 10px; font-size: 14px;">Calculations</h4>`;
+                
+                Object.keys(calcs).forEach(k => {
+                    const name = k.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+                    html += `<div class="measurement-item"><span>${name}</span><span style="color: #00ff00;">${calcs[k]}</span></div>`;
+                });
+                
+                html += `<h4 style="color: #ff00ff; margin-top: 15px; margin-bottom: 10px; font-size: 14px;">Properties</h4>
+                    <div class="measurement-item"><span>Vertices</span><span>${shape.educational_info.vertices}</span></div>
+                    <div class="measurement-item"><span>Edges</span><span>${shape.educational_info.edges}</span></div>
+                    <div class="measurement-item"><span>Faces</span><span>${shape.educational_info.faces}</span></div>`;
+                
+                document.getElementById('measurements-content').innerHTML = html;
+            }
+
+            async initHandTracking() {
+                try {
+                    // Wait for OpenCV
+                    let attempts = 0;
+                    while (!opencvReady && attempts < 50) {
+                        await new Promise(r => setTimeout(r, 100));
+                        attempts++;
+                    }
+                    
+                    if (!opencvReady) {
+                        console.log('OpenCV not ready, using manual controls only');
+                        return;
+                    }
+                    this.videoElement = document.getElementById('webcam');
+                    this.canvasElement = document.getElementById('opencv-canvas');
+                    this.ctx = this.canvasElement.getContext('2d');
+
+                    // Prefer MediaPipe Camera (single stream). If unavailable, fall back to getUserMedia.
+                    const hasMediaPipe = (typeof Hands !== 'undefined' && typeof Camera !== 'undefined');
+                    const startSizes = () => {
+                        if (this.videoElement.videoWidth && this.videoElement.videoHeight) {
+                            this.canvasElement.width = this.videoElement.videoWidth;
+                            this.canvasElement.height = this.videoElement.videoHeight;
+                            document.getElementById('camera-status').classList.add('active');
+                            document.getElementById('enable-camera').style.display = 'none';
+                        }
+                    };
+
+                    if (hasMediaPipe) {
+                        this.startMediaPipeHands();
+                        if (this.videoElement.readyState >= 2) startSizes();
+                        else this.videoElement.addEventListener('loadeddata', startSizes, { once: true });
+                    } else {
+                        try {
+                            const stream = await navigator.mediaDevices.getUserMedia({ 
+                                video: { width: 240, height: 180, facingMode: 'user' } 
+                            });
+                            this.videoElement.srcObject = stream;
+                            if (this.videoElement.readyState >= 2) startSizes();
+                            else this.videoElement.addEventListener('loadeddata', startSizes, { once: true });
+                            this.startHandTracking();
+                        } catch (err) {
+                            console.log('Camera request failed:', err);
+                            const btn = document.getElementById('enable-camera');
+                            btn.style.display = 'block';
+                            btn.onclick = async () => {
+                                try {
+                                    const s = await navigator.mediaDevices.getUserMedia({ video: { width: 240, height: 180, facingMode: 'user' } });
+                                    this.videoElement.srcObject = s;
+                                    startSizes();
+                                    this.startHandTracking();
+                                } catch (e) {
+                                    alert('Camera permission denied. Please allow access and reload the page.');
+                                }
+                            };
+                        }
+                    }
+                    
+                } catch (error) {
+                    console.log('Camera not available:', error);
+                    const btn = document.getElementById('enable-camera');
+                    btn.style.display = 'block';
+                }
+            }
+
+            startMediaPipeHands() {
+                try {
+                    if (typeof Hands === 'undefined' || typeof Camera === 'undefined') {
+                        console.log('MediaPipe scripts not available');
+                        return;
+                    }
+                    this.mphands = new Hands({
+                        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+                    });
+                    this.mphands.setOptions({
+                        maxNumHands: 1,
+                        modelComplexity: 1,
+                        minDetectionConfidence: 0.5,
+                        minTrackingConfidence: 0.5
+                    });
+                    this.mphands.onResults((results) => {
+                        if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                            const lm = results.multiHandLandmarks[0];
+                            const rawPts = lm.map(p => [p.x, p.y, p.z || 0]);
+
+                            // Track raw wrist jitter variance
+                            if (window.__mlHud) {
+                                window.__mlHud.pushFrame(rawPts, (pred) => {
+                                    const g = pred.gesture;
+                                    const usedLm = (pred.smoothed_landmarks && window.__mlHud.smoothing)
+                                        ? pred.smoothed_landmarks.map(p => ({ x: p[0], y: p[1], z: p[2] }))
+                                        : lm;
+
+                                    document.getElementById('hands-status').classList.add('active');
+                                    document.getElementById('gesture-status').classList.add('active');
+                                    document.getElementById('current-gesture').textContent =
+                                        `${g.replace('_', ' ')} (${(pred.confidence * 100).toFixed(0)}%)`;
+
+                                    this.applyUnifiedGesture(g, usedLm);
+                                });
+                            }
+                        } else {
+                            document.getElementById('hands-status').classList.remove('active');
+                            document.getElementById('gesture-status').classList.remove('active');
+                            document.getElementById('current-gesture').textContent = 'No Hand';
+                            this.prevIndex = null;
+                        }
+                    });
+                    this.mpCamera = new Camera(this.videoElement, {
+                        onFrame: async () => {
+                            try { await this.mphands.send({ image: this.videoElement }); } catch (_) {}
+                        },
+                        width: this.videoElement.videoWidth || 240,
+                        height: this.videoElement.videoHeight || 180
+                    });
+                    this.mpCamera.start();
+                } catch (e) {
+                    console.log('Failed to start MediaPipe Hands:', e);
+                }
+            }
+
+            startHandTracking() {
+                if (!opencvReady || !this.videoElement || this.isTracking) return;
+                this.isTracking = true;
+                
+                const w = this.videoElement.videoWidth;
+                const h = this.videoElement.videoHeight;
+                
+                const src = new cv.Mat(h, w, cv.CV_8UC4);
+                const hsv = new cv.Mat();
+                const ycrcb = new cv.Mat();
+                const maskHSV = new cv.Mat();
+                const maskYCrCb = new cv.Mat();
+                const mask = new cv.Mat();
+                const kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(5, 5));
+                const contours = new cv.MatVector();
+                const hierarchy = new cv.Mat();
+                
+                let gestureHistory = [];
+                let stableGesture = 'none';
+                let gestureConfidence = 0;
+                
+                const processFrame = () => {
+                    try {
+                        if (this.videoElement.readyState < 2) {
+                            requestAnimationFrame(processFrame);
+                            return;
+                        }
+                        
+                        cv.imread(this.videoElement, src);
+                        cv.flip(src, src, 1); // Mirror for natural interaction
+                        
+                        // Improved skin detection with relaxed thresholds
+                        cv.cvtColor(src, hsv, cv.COLOR_RGBA2RGB);
+                        cv.cvtColor(hsv, hsv, cv.COLOR_RGB2HSV);
+                        cv.inRange(hsv, new cv.Mat(h, w, hsv.type(), [0, 20, 30, 0]), 
+                                       new cv.Mat(h, w, hsv.type(), [30, 255, 255, 255]), maskHSV);
+                        
+                        cv.cvtColor(src, ycrcb, cv.COLOR_RGBA2RGB);
+                        cv.cvtColor(ycrcb, ycrcb, cv.COLOR_RGB2YCrCb);
+                        cv.inRange(ycrcb, new cv.Mat(h, w, ycrcb.type(), [0, 133, 77, 0]),
+                                         new cv.Mat(h, w, ycrcb.type(), [255, 173, 127, 255]), maskYCrCb);
+                        
+                        // Combine masks
+                        cv.bitwise_and(maskHSV, maskYCrCb, mask);
+                        cv.morphologyEx(mask, mask, cv.MORPH_OPEN, kernel, new cv.Point(-1, -1), 2);
+                        cv.morphologyEx(mask, mask, cv.MORPH_CLOSE, kernel, new cv.Point(-1, -1), 2);
+                        cv.GaussianBlur(mask, mask, new cv.Size(5, 5), 0);
+                        
+                        // Find contours
+                        cv.findContours(mask, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+                        
+                        let maxArea = 0;
+                        let maxIdx = -1;
+                        for (let i = 0; i < contours.size(); i++) {
+                            const area = cv.contourArea(contours.get(i));
+                            if (area > 2000 && area > maxArea) {
+                                maxArea = area;
+                                maxIdx = i;
+                            }
+                        }
+                        
+                        // Always keep canvas clean unless debugDraw is enabled
+                        this.ctx.clearRect(0, 0, w, h);
+                        
+                        if (maxIdx !== -1) {
+                            const cnt = contours.get(maxIdx);
+                            
+                            // Calculate moments for centroid
+                            const M = cv.moments(cnt, false);
+                            const cx = M.m10 / M.m00;
+                            const cy = M.m01 / M.m00;
+                            
+                            // Detect gesture
+                            const gesture = this.detectGestureFromContour(cnt, maxArea);
+                            
+                            if (this.debugDraw) {
+                                // Optional debug overlays
+                                this.ctx.strokeStyle = '#00f5ff';
+                                this.ctx.lineWidth = 3;
+                                this.ctx.beginPath();
+                                for (let i = 0; i < cnt.rows; i++) {
+                                    const x = cnt.data32S[i * 2];
+                                    const y = cnt.data32S[i * 2 + 1];
+                                    if (i === 0) this.ctx.moveTo(x, y);
+                                    else this.ctx.lineTo(x, y);
+                                }
+                                this.ctx.closePath();
+                                this.ctx.stroke();
+                                this.ctx.fillStyle = '#ff00ff';
+                                this.ctx.beginPath();
+                                this.ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+                                this.ctx.fill();
+                                this.ctx.fillStyle = '#ffff00';
+                                this.ctx.font = '12px Arial';
+                                this.ctx.fillText(`Gesture: ${gesture}`, 10, 20);
+                                this.ctx.fillText(`Area: ${Math.round(maxArea)}`, 10, 40);
+                            }
+                            
+                            // Stabilize gesture
+                            gestureHistory.push(gesture);
+                            if (gestureHistory.length > 7) gestureHistory.shift();
+                            
+                            const counts = {};
+                            gestureHistory.forEach(g => counts[g] = (counts[g] || 0) + 1);
+                            const topGesture = Object.keys(counts).reduce((a, b) => counts[a] > counts[b] ? a : b);
+                            
+                            if (topGesture === stableGesture) {
+                                gestureConfidence++;
+                            } else {
+                                stableGesture = topGesture;
+                                gestureConfidence = 1;
+                            }
+                            
+                            // Update UI and process gesture
+                            if (gestureConfidence >= 4 && stableGesture !== 'none') {
+                                document.getElementById('hands-status').classList.add('active');
+                                document.getElementById('gesture-status').classList.add('active');
+                                document.getElementById('current-gesture').textContent = 
+                                    stableGesture.charAt(0).toUpperCase() + stableGesture.slice(1);
+                                
+                                // Map hand position
+                                this.gestureState.position.x = (cx - w/2) / (w/2) * 3;
+                                this.gestureState.position.y = -(cy - h/2) / (h/2) * 3;
+                                
+                                this.processGesture(stableGesture);
+                            } else {
+                                document.getElementById('hands-status').classList.add('active');
+                                document.getElementById('current-gesture').textContent = 'Detecting...';
+                            }
+                            
+                        } else {
+                            document.getElementById('hands-status').classList.remove('active');
+                            document.getElementById('gesture-status').classList.remove('active');
+                            document.getElementById('current-gesture').textContent = 'No Hand';
+                            gestureHistory = [];
+                            stableGesture = 'none';
+                            gestureConfidence = 0;
+                        }
+                        
+                    } catch (e) {
+                        console.log('Tracking error:', e);
+                    }
+                    
+                    requestAnimationFrame(processFrame);
+                };
+                
+                requestAnimationFrame(processFrame);
+            }
+
+            detectGestureFromContour(contour, area) {
+                try {
+                    // Convex hull
+                    const hull = new cv.Mat();
+                    const hullIdx = new cv.Mat();
+                    cv.convexHull(contour, hull, false, true);
+                    cv.convexHull(contour, hullIdx, false, false);
+                    
+                    const hullArea = cv.contourArea(hull);
+                    const solidity = area / hullArea;
+                    
+                    // Convexity defects
+                    const defects = new cv.Mat();
+                    if (hullIdx.rows >= 3 && contour.rows >= 3) {
+                        try {
+                            cv.convexityDefects(contour, hullIdx, defects);
+                        } catch (e) {
+                            hull.delete();
+                            hullIdx.delete();
+                            return 'none';
+                        }
+                    } else {
+                        hull.delete();
+                        hullIdx.delete();
+                        return 'fist';
+                    }
+                    
+                    // Count significant defects
+                    let fingerCount = 0;
+                    if (defects.rows > 0) {
+                        for (let i = 0; i < defects.rows; i++) {
+                            const depth = defects.data32S[i * 4 + 3] / 256;
+                            if (depth > 20) fingerCount++; // Adjusted threshold
+                        }
+                    }
+                    
+                    // Calculate perimeter and circularity
+                    const perimeter = cv.arcLength(contour, true);
+                    const circularity = 4 * Math.PI * area / (perimeter * perimeter);
+                    
+                    // Gesture classification with improved logic
+                    let gesture = 'none';
+                    
+                    if (circularity > 0.7 || solidity > 0.9) {
+                        gesture = 'fist';
+                    } else if (fingerCount === 0 && solidity > 0.7) {
+                        gesture = 'fist';
+                    } else if (fingerCount === 1 && solidity < 0.8) {
+                        gesture = 'pinch';
+                    } else if (fingerCount === 2) {
+                        gesture = 'peace';
+                    } else if (fingerCount >= 3 || (fingerCount >= 2 && solidity < 0.7)) {
+                        gesture = 'openHand';
+                    } else {
+                        gesture = 'fist';
+                    }
+                    
+                    hull.delete();
+                    hullIdx.delete();
+                    defects.delete();
+                    
+                    return gesture;
+                    
+                } catch (error) {
+                    console.log('Gesture detection error:', error);
+                    return 'none';
+                }
+            }
+
+            processGesture(gesture) {
+                if (!this.currentShape) return;
+                
+                const rotSpeed = 2;
+                const scaleSpeed = 0.03;
+                
+                switch(gesture) {
+                    case 'pinch':
+                        // Rotate via MediaPipe deltas (handled in processGestureWithLandmarks)
+                        break;
+                    case 'openHand':
+                        // Move (position set from landmarks)
+                        break;
+                    case 'fist':
+                        // Zoom (handled in processGestureWithLandmarks)
+                        break;
+                    case 'peace':
+                        // Reset all transformations
+                        this.gestureState.rotation = { x: 0, y: 0, z: 0 };
+                        this.gestureState.position = { x: 0, y: 0, z: 0 };
+                        this.gestureState.scale = 1;
+                        break;
+                }
+                
+                this.gestureState.lastGesture = gesture;
+                this.applyTransformations();
+            }
+
+            processGestureWithLandmarks(gesture, landmarks) {
+                if (!this.currentShape) return;
+                const indexTip = landmarks[8];
+                const sensitivity = 3.0;
+                
+                switch (gesture) {
+                    case 'pinch': {
+                        if (this.prevIndex) {
+                            const dx = (indexTip.x - this.prevIndex.x) * sensitivity;
+                            const dy = (indexTip.y - this.prevIndex.y) * sensitivity;
+                            this.gestureState.rotation.y += dx * 120;
+                            this.gestureState.rotation.x += dy * 120;
+                        }
+                        break;
+                    }
+                    case 'openHand': {
+                        this.gestureState.position.x = (indexTip.x - 0.5) * 8;
+                        this.gestureState.position.y = -(indexTip.y - 0.5) * 8;
+                        break;
+                    }
+                    case 'fist': {
+                        const scaleValue = 1 + (0.5 - indexTip.y) * 2;
+                        this.gestureState.scale = Math.max(0.3, Math.min(2.5, scaleValue));
+                        break;
+                    }
+                    case 'peace': {
+                        this.gestureState = {
+                            rotation: { x: 0, y: 0, z: 0 },
+                            position: { x: 0, y: 0, z: 0 },
+                            scale: 1,
+                            lastGesture: 'peace'
+                        };
+                        break;
+                    }
+                }
+                this.prevIndex = { x: indexTip.x, y: indexTip.y };
+                this.gestureState.lastGesture = gesture;
+                this.applyTransformations();
+            }
+
+            applyUnifiedGesture(gesture, lm) {
+                const indexTip = lm[8];
+                const thumbTip = lm[4];
+                const palm = lm[9];
+                switch (gesture) {
+                    case 'point': {
+                        if (this.prevIndex) {
+                            this.gestureState.rotation.y += (indexTip.x - this.prevIndex.x) * 260;
+                            this.gestureState.rotation.x += (indexTip.y - this.prevIndex.y) * 260;
+                        }
+                        break;
+                    }
+                    case 'pinch': {
+                        const d = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y);
+                        this.gestureState.scale = Math.max(0.4, Math.min(3.0, 2.2 - d * 6.0));
+                        break;
+                    }
+                    case 'open_hand': {
+                        this.gestureState.position.x = (palm.x - 0.5) * 6;
+                        this.gestureState.position.y = -(palm.y - 0.5) * 5;
+                        break;
+                    }
+                    case 'peace': {
+                        this.gestureState = {
+                            rotation: { x: 0, y: 0, z: 0 },
+                            position: { x: 0, y: 0, z: 0 },
+                            scale: 1,
+                            lastGesture: 'peace'
+                        };
+                        break;
+                    }
+                    case 'fist': {
+                        // Pause / lock current transform
+                        break;
+                    }
+                    case 'thumbs_up': {
+                        const now = Date.now();
+                        if (!this._lastNextShape || now - this._lastNextShape > 1600) {
+                            this._lastNextShape = now;
+                            const shapes = ['cube', 'sphere', 'cylinder', 'cone', 'pyramid', 'torus'];
+                            const nextIdx = (shapes.indexOf(this.currentShapeType || 'cube') + 1) % shapes.length;
+                            this.currentShapeType = shapes[nextIdx];
+                            this.selectShape(this.currentShapeType);
+                        }
+                        break;
+                    }
+                }
+                this.prevIndex = { x: indexTip.x, y: indexTip.y };
+                this.gestureState.lastGesture = gesture;
+                this.applyTransformations();
+            }
+
+            applyTransformations() {
+                if (!this.currentShape) return;
+                
+                const targetRotX = (this.gestureState.rotation.x + this.manualRotation.x + this.autoRotation.x) * Math.PI / 180;
+                const targetRotY = (this.gestureState.rotation.y + this.manualRotation.y + this.autoRotation.y) * Math.PI / 180;
+                const targetRotZ = (this.gestureState.rotation.z + this.manualRotation.z + this.autoRotation.z) * Math.PI / 180;
+                
+                const lerp = 0.15;
+                this.currentShape.rotation.x += (targetRotX - this.currentShape.rotation.x) * lerp;
+                this.currentShape.rotation.y += (targetRotY - this.currentShape.rotation.y) * lerp;
+                this.currentShape.rotation.z += (targetRotZ - this.currentShape.rotation.z) * lerp;
+                
+                this.currentShape.position.x += (this.gestureState.position.x - this.currentShape.position.x) * lerp;
+                this.currentShape.position.y += (this.gestureState.position.y - this.currentShape.position.y) * lerp;
+                this.currentShape.position.z += (this.gestureState.position.z - this.currentShape.position.z) * lerp;
+                
+                const targetScale = this.gestureState.scale;
+                const currentScale = this.currentShape.scale.x;
+                const newScale = currentScale + (targetScale - currentScale) * lerp;
+                this.currentShape.scale.setScalar(newScale);
+            }
+
+            bindEvents() {
+                // Rotation sliders
+                ['x', 'y', 'z'].forEach(axis => {
+                    const slider = document.getElementById(`rot-${axis}-slider`);
+                    const value = document.getElementById(`rot-${axis}-value`);
+                    slider.oninput = (e) => {
+                        this.manualRotation[axis] = parseInt(e.target.value);
+                        value.textContent = this.manualRotation[axis] + '°';
+                        this.applyTransformations();
+                    };
+                });
+                
+                // Reset button
+                document.getElementById('reset-rotation').onclick = () => {
+                    this.manualRotation = { x: 0, y: 0, z: 0 };
+                    ['x', 'y', 'z'].forEach(axis => {
+                        document.getElementById(`rot-${axis}-slider`).value = 0;
+                        document.getElementById(`rot-${axis}-value`).textContent = '0°';
+                    });
+                    this.gestureState = { rotation: {x:0,y:0,z:0}, position: {x:0,y:0,z:0}, scale: 1, lastGesture: 'none' };
+                    this.applyTransformations();
+                };
+                
+                // Test gestures button
+                document.getElementById('test-gestures').onclick = () => {
+                    const gestures = ['fist', 'openHand', 'pinch', 'peace'];
+                    let i = 0;
+                    const interval = setInterval(() => {
+                        if (i < gestures.length) {
+                            document.getElementById('current-gesture').textContent = `TEST: ${gestures[i]}`;
+                            document.getElementById('gesture-status').classList.add('active');
+                            this.processGesture(gestures[i]);
+                            i++;
+                        } else {
+                            clearInterval(interval);
+                            setTimeout(() => {
+                                document.getElementById('current-gesture').textContent = 'No Gesture';
+                                document.getElementById('gesture-status').classList.remove('active');
+                            }, 1500);
+                        }
+                    }, 1500);
+                };
+                
+                // Keyboard controls
+                document.addEventListener('keydown', (e) => {
+                    if (!this.currentShape) return;
+                    const step = 10;
+                    switch(e.key) {
+                        case 'ArrowLeft': this.manualRotation.y -= step; break;
+                        case 'ArrowRight': this.manualRotation.y += step; break;
+                        case 'ArrowUp': this.manualRotation.x -= step; break;
+                        case 'ArrowDown': this.manualRotation.x += step; break;
+                        case 'r': case 'R':
+                            this.gestureState = { rotation: {x:0,y:0,z:0}, position: {x:0,y:0,z:0}, scale: 1, lastGesture: 'none' };
+                            this.manualRotation = { x: 0, y: 0, z: 0 };
+                            break;
+                    }
+                    this.applyTransformations();
+                });
+            }
+
+            animate() {
+                requestAnimationFrame(() => this.animate());
+                
+                // Subtle auto-rotation when idle
+                if (this.currentShape && this.gestureState.lastGesture === 'none' && 
+                    this.manualRotation.x === 0 && this.manualRotation.y === 0) {
+                    this.autoRotation.y += 0.3;
+                    this.applyTransformations();
+                }
+                
+                // Floating animation
+                if (this.currentShape) {
+                    const time = Date.now() * 0.001;
+                    const baseY = this.gestureState.position.y;
+                    this.currentShape.position.y = baseY + Math.sin(time) * 0.1;
+                }
+                
+                this.renderer.render(this.scene, this.camera);
+            }
+        }
+
+        // Initialize app
+        window.addEventListener('DOMContentLoaded', () => {
+            window.explorerApp = new GestureControlled3DExplorer();
+            initLiveMLGestureHUD('cube_app');
+            startNLCommandListener();
+        });
+
+        // === Live ML Gesture HUD (Static RF/SVM/XGB/MLP + Dynamic BiGRU + Smoothing Toggle) ===
+        function initLiveMLGestureHUD(sessionId) {
+            const ML_API = 'http://127.0.0.1:8000';
+            const classes = ['fist', 'open_hand', 'pinch', 'point', 'peace', 'thumbs_up'];
+            const hud = document.createElement('div');
+            hud.style.cssText = 'position:fixed;bottom:78px;right:16px;width:270px;background:rgba(15,23,42,0.92);color:#e2e8f0;padding:12px;border-radius:12px;font-size:11px;border:1px solid rgba(56,189,248,0.45);backdrop-filter:blur(10px);z-index:9998;font-family:Arial,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,0.35);';
+            hud.innerHTML = `
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <strong style="color:#38bdf8;">Live ML Gesture Probabilities</strong>
+                    <label style="cursor:pointer;font-size:10px;color:#cbd5e1;"><input type="checkbox" id="ml-smooth-toggle" checked style="vertical-align:middle;margin-right:3px;">EMA+KF</label>
+                </div>
+                <div id="ml-model-tag" style="color:#94a3b8;font-size:10px;margin-bottom:6px;">Waiting for hand landmarks → ${ML_API}/api/ml/gesture/static</div>
+                <div id="ml-prob-bars">${classes.map(c => `
+                    <div style="display:flex;align-items:center;gap:6px;margin:2px 0;">
+                        <span style="width:68px;color:#cbd5e1;">${c.replace('_',' ')}</span>
+                        <div style="flex:1;height:6px;background:#1e293b;border-radius:4px;overflow:hidden;">
+                            <div id="ml-bar-${c}" style="width:0%;height:100%;background:#38bdf8;transition:width 120ms;"></div>
+                        </div>
+                        <span id="ml-pct-${c}" style="width:32px;text-align:right;font-family:monospace;color:#94a3b8;">0%</span>
+                    </div>`).join('')}
+                </div>
+                <div id="ml-dyn-motion" style="margin-top:6px;padding-top:5px;border-top:1px solid #334155;color:#c084fc;font-size:10px;">Motion (BiGRU): idle</div>
+                <div id="ml-jitter-stat" style="color:#64748b;font-size:10px;margin-top:2px;">Jitter Δ: —</div>
+            `;
+            document.body.appendChild(hud);
+
+            const seqBuf = [];
+            let inFlight = false;
+            let lastSent = 0;
+            let lastDyn = 0;
+            let rawHist = [];
+            let smHist = [];
+
+            const variance = (arr) => {
+                if (arr.length < 4) return 0;
+                const mean = arr.reduce((a,b) => a+b, 0) / arr.length;
+                return Math.sqrt(arr.reduce((a,b) => a + (b-mean)*(b-mean), 0) / arr.length);
+            };
+
+            const state = {
+                smoothing: true,
+                pushFrame: async (rawPts, onPred) => {
+                    state.smoothing = document.getElementById('ml-smooth-toggle').checked;
+                    seqBuf.push(rawPts);
+                    if (seqBuf.length > 30) seqBuf.shift();
+
+                    const now = Date.now();
+                    if (inFlight || now - lastSent < 120) return;
+                    inFlight = true;
+                    lastSent = now;
+                    try {
+                        const res = await fetch(`${ML_API}/api/ml/gesture/static`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ landmarks: rawPts, session_id: sessionId, smooth: state.smoothing })
+                        });
+                        if (res.ok) {
+                            const pred = await res.json();
+                            if (!pred.error) {
+                                document.getElementById('ml-model-tag').textContent = `Model: ${pred.model} • ${pred.gesture.replace('_',' ')} (${(pred.confidence*100).toFixed(1)}%)`;
+                                for (const [k, p] of Object.entries(pred.probabilities || {})) {
+                                    const bar = document.getElementById(`ml-bar-${k}`);
+                                    const pct = document.getElementById(`ml-pct-${k}`);
+                                    if (bar) {
+                                        bar.style.width = `${Math.max(0, p * 100)}%`;
+                                        bar.style.background = k === pred.gesture ? '#10b981' : '#38bdf8';
+                                    }
+                                    if (pct) pct.textContent = `${(p * 100).toFixed(0)}%`;
+                                }
+                                rawHist.push(rawPts[8][0]);
+                                if (pred.smoothed_landmarks) smHist.push(pred.smoothed_landmarks[8][0]);
+                                if (rawHist.length > 12) rawHist.shift();
+                                if (smHist.length > 12) smHist.shift();
+                                if (rawHist.length >= 6 && smHist.length >= 6) {
+                                    const rv = variance(rawHist);
+                                    const sv = variance(smHist);
+                                    const red = rv > 1e-6 ? Math.max(0, ((rv - sv) / rv) * 100) : 0;
+                                    document.getElementById('ml-jitter-stat').textContent = `Smoothing σ: raw=${rv.toFixed(4)} → smooth=${sv.toFixed(4)} (-${red.toFixed(0)}%)`;
+                                }
+                                if (onPred) onPred(pred);
+                            }
+                        }
+                    } catch (_) {}
+
+                    // Dynamic sequence DL (30-frame BiGRU) every ~1.2s
+                    if (seqBuf.length >= 18 && now - lastDyn > 1200) {
+                        lastDyn = now;
+                        try {
+                            const dr = await fetch(`${ML_API}/api/ml/gesture/dynamic`, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ sequence: seqBuf })
+                            });
+                            if (dr.ok) {
+                                const d = await dr.json();
+                                if (!d.error) {
+                                    document.getElementById('ml-dyn-motion').textContent = `Motion (${d.model}): ${d.motion.replace('_',' ')} (${(d.confidence*100).toFixed(0)}%)`;
+                                }
+                            }
+                        } catch (_) {}
+                    }
+                    inFlight = false;
+                }
+            };
+            window.__mlHud = state;
+        }
+
+        // Natural-Language -> 3D Scene Command Poller (from RAG AI Assistant)
+        function startNLCommandListener() {
+            const badge = document.createElement('div');
+            badge.id = 'aiml-cmd-badge';
+            badge.style.cssText = 'position:fixed;bottom:16px;right:16px;background:rgba(15,23,42,0.88);color:#e2e8f0;padding:10px 14px;border-radius:10px;font-size:12px;border:1px solid rgba(99,102,241,0.5);backdrop-filter:blur(8px);z-index:9999;max-width:290px;';
+            badge.innerHTML = '🤖 <strong>AIML Sync Active</strong><div id="aiml-cmd-text" style="color:#94a3b8;margin-top:3px;">Listening for NL commands...</div>';
+            document.body.appendChild(badge);
+
+            setInterval(async () => {
+                try {
+                    const res = await fetch('/api/command/poll');
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    const app = window.explorerApp;
+                    if (!data.commands || !data.commands.length || !app) return;
+                    for (const cmd of data.commands) {
+                        const textEl = document.getElementById('aiml-cmd-text');
+                        if (cmd.type === 'select_shape' && cmd.shape) {
+                            const btn = document.querySelector(`.shape-btn[data-shape="${cmd.shape}"]`);
+                            if (btn) btn.click();
+                            if (cmd.scale_multiplier && app.gestureState) {
+                                app.gestureState.scale = Math.max(0.4, Math.min(3.5, (app.gestureState.scale || 1) * cmd.scale_multiplier));
+                                app.applyTransformations();
+                            }
+                            if (textEl) textEl.textContent = `Switched shape → ${cmd.shape}`;
+                        } else if (cmd.type === 'reset_view') {
+                            if (app.resetView) app.resetView();
+                            if (textEl) textEl.textContent = 'Camera & transform reset';
+                        } else if (cmd.type === 'set_rotation') {
+                            if (textEl) textEl.textContent = `Rotation speed → ${cmd.speed}`;
+                        }
+                    }
+                } catch (e) { /* silent retry */ }
+            }, 1200);
+        }
+    </script>
+</body>
+</html>
